@@ -23,8 +23,10 @@ on:
       - ".github/workflows/xnu.yml"
 
 concurrency:
-  group: xnu-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  # Include run_id so repeated workflow_dispatch on the same SHA do not cancel
+  # each other (fork dispatch kept producing instant-cancelled runs otherwise).
+  group: xnu-${{ github.ref }}-${{ github.sha }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   DXB_REPO: https://github.com/blacktop/darwin-xnu-build
