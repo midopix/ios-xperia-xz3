@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build the minimal Apple Device Tree that the fajita (OnePlus 6T) xnu needs.
+"""Build the minimal Apple Device Tree that the akatsuki (Xperia XZ3) xnu needs.
 
 Only what the early boot path actually reads (see PORTING.md); every MMIO
-address comes from the fajita live FDT / downstream sdm845 DT.
+address comes from the akatsuki live FDT (dtb/akatsuki/akatsuki.dtb) / downstream
+sdm845 DT, except the D22AP identity which comes from the iPhone X IPSW.
 Usage:  mkadt.py OUT.adt [--dump] [--qemu] [--highmem]
 """
 import hashlib, os, struct, sys
@@ -10,16 +11,19 @@ import hashlib, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adt  # noqa: E402
 
-# Kernel-managed low-bank fallback (QEMU / no --highmem). Fajita phones use
-# --highmem; the live FDT is authoritative for the real size.
-PHYS_BASE = 0xb0000000
-MEM_SIZE = 0x4d000000
-# --highmem (phone only): the upper DDR bank. Measured on the live FDT of this
-# unit: /memory is 0x80000000+0x100000000 and 0x180000000+0xfc8a0000, and every
-# reserved-memory carve-out is below 0xac800000, so 0x100000000..0x27c8a0000
-# (5.946 GiB) is clean RAM for xnu.
-HIGH_PHYS_BASE = 0x100000000
-HIGH_MEM_SIZE = 0x17c8a0000
+# Sony Xperia XZ3 (akatsuki) is a 4 GiB single-bank device: the live DTB says
+#   /memory reg = <0 0x80000000 0 0xfe0a0000>   (0x80000000..0x17e0a0000)
+# Unlike fajita there is NO upper DDR bank, so --highmem is a no-op here.
+# Every reserved-memory carve-out sits below 0xa0000000 except the splash
+# region (0x9d400000+0x2400000 = ..0x9f800000) and debug/ramoops at 0xffb/0xffc
+# 00000 (both Linux-only pstore regions that XNU ignores). Use 0xa0000000 as
+# the ADT dram start: 0xa0000000..0x17e0a0000 minus the 1 MiB panic log at the
+# top = 0xddfa0000 bytes (~3.47 GiB) of clean RAM for xnu.
+PHYS_BASE = 0xa0000000
+MEM_SIZE = 0xde0a0000
+# Kept as aliases so `mkadt.py --highmem` remains harmless on akatsuki.
+HIGH_PHYS_BASE = PHYS_BASE
+HIGH_MEM_SIZE = MEM_SIZE
 # iBoot reserves a panic-log region and describes it as /pram reg + the size in
 # /chosen/embedded-panic-log-size; pe_init.c:check_for_panic_log() then maps it
 # (ml_io_map_wcomb) and debug_log_init() uses it for the debug/panic buffer.
@@ -32,9 +36,10 @@ SOC_BASE = 0x01000000
 
 GICD, GICD_SIZE = 0x17a00000, 0x10000
 GICR, GICR_SIZE = 0x17a60000, 0x100000
-FB, FB_SIZE = 0x9d400000, 0x02400000       # fajita cont_splash_region
+FB, FB_SIZE = 0x9d400000, 0x02400000       # akatsuki cont_splash_region (from DTB)
 SWEET_ECID = 0x5357454554000001  # 'SWEET' + 1, synthetic
-FB_W, FB_H, FB_STRIDE = 1080, 2340, 1080 * 4
+# XZ3 panel is WQHD 1440x2880, a8r8g8b8 -> 5760-byte stride (patch 0231 VIG0).
+FB_W, FB_H, FB_STRIDE = 1440, 2880, 1440 * 4
 # Internal UFS host (ufshc@1d84000 "ufs_mem"); QEMU virt has none
 UFS, UFS_SIZE = 0x01d84000, 0x3000
 TIMEBASE = 19200000
@@ -190,8 +195,8 @@ def build(seed=None, qemu=False, highmem=False, mem_size=None):
         ('crypto-hash-method', cstr('sha2-384')),
         # MobileGestalt's screen class: display-scale (u32, default 0) comes
         # from /chosen, the pixel size from IOMobileFramebuffer. Scale 0 makes
-        # SpringBoard's FBSDisplayMode "infxinf@0x" invalid. The panel is
-        # 1080x2340 but iOS is presented the iPhone X's 1125x2436 @3x.
+        # SpringBoard's FBSDisplayMode "infxinf@0x" invalid. The XZ3 panel is
+        # 1440x2880 but iOS is presented the iPhone X's 1125x2436 @3x.
         ('display-scale', u32(3)),
         # XNU derives IOPlatformUUID (gethostuuid) from these on arm; without
         # them CFPreferences cannot use kCFPreferencesCurrentHost (no ByHost
@@ -216,8 +221,9 @@ def build(seed=None, qemu=False, highmem=False, mem_size=None):
         # with CSR_ALLOW_UNRESTRICTED_FS (vm_unix.c shared region checks).
         node('asmb', [ph(), ('lp-sip0', u64(0x6f)), ('lp-sip1', u32(1))])])
 
-    # FAJITA SMP: all eight cores in physical-core order (0-3 Cortex-A55,
-    # 4-7 Cortex-A75), one homogeneous cluster for the first bring-up. The
+    # SDM845 SMP (same core layout on fajita and akatsuki): all eight cores in
+    # physical-core order (0-3 Cortex-A55, 4-7 Cortex-A75), one homogeneous
+    # cluster for the first bring-up. The
     # kernel defaults to one and uses cpus=N to select an initial prefix
     # (N <= 8); cpus=4 therefore starts only the A55 cluster.
     # SDM845 MPIDR = logical core << 8: 0x000, 0x100, ..., 0x700 (both clusters).
@@ -316,10 +322,10 @@ def build(seed=None, qemu=False, highmem=False, mem_size=None):
     # Identity of the iPhone X whose userland runs here: compatible[0] is
     # hw.model/hw.target (D22AP), model is hw.machine/hw.product
     # (iPhone10,3). 'xiaomi,sweet' stays because SweetPlatformExpert matches
-    # that string; the fajita/sdm845 strings are informational for now.
+    # that string; the sony/akatsuki/sdm845 strings are informational for now.
     return node('device-tree', [
         ph(),
-        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr('xiaomi,sweet') + cstr('oneplus,fajita') + cstr('qcom,sdm845') + cstr('AppleARM')),
+        ('compatible', cstr('D22AP') + cstr('iPhone10,3') + cstr('xiaomi,sweet') + cstr('sony,akatsuki') + cstr('qcom,sdm845') + cstr('AppleARM')),
         ('model', cstr('iPhone10,3')),
         ('target-type', cstr('D22')),
         ('target-sub-type', cstr('D22AP')),

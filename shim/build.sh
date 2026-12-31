@@ -1,15 +1,15 @@
 #!/bin/bash
-# Build the shim and wrap it in a boot.img v2.
-# Verify the header fields/offsets against the stock OnePlus 6T boot.img before flashing.
+# Build the shim and wrap it in a boot.img.
+# XZ3 (akatsuki): call with SHIM_HDR=1 and DTB pointing at the in-tree
+# akatsuki.dtb -- Sony ABL rejects header v2 / raw Image on this device.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 MKBOOTIMG=${MKBOOTIMG:-mkbootimg}
-# fajita2 = SDM845 v2.1 (the revision this phone reports); fajita0 is v2.
-DTB=${DTB:-../dtb/boot_unpacked/fajita2.dtb}
-# 2 (default): header v2 with a real dtb section. 1: the stock fajita layout,
+DTB=${DTB:-../dtb/akatsuki/akatsuki.dtb}
+# 2 (default): header v2 with a real dtb section. 1: the Sony/SDM845 layout,
 # header v1 with the DTB appended to the kernel blob (no dtb section), which
-# the SDM845 ABL is known to accept.
+# the Xperia ABL is known to accept.
 HDR=${SHIM_HDR:-2}
 CC=aarch64-linux-gnu-gcc
 OBJCOPY=aarch64-linux-gnu-objcopy
@@ -36,9 +36,9 @@ else
 	(cd out && rm -rf rd && mkdir rd && cd rd && find . | cpio -o -H newc --quiet | gzip -9 > ../ramdisk.bin)
 fi
 if [ "$HDR" = 1 ]; then
-	# Stock layout: gzipped Image with the DTB appended right after the gzip
-	# stream (both stock fajita boot images start with 1f 8b at the kernel
-	# offset -> Image.gz-dtb), header v1 and no dtb section. ABL gunzips the
+	# Sony layout: gzipped Image with the DTB appended right after the gzip
+	# stream (stock SDM845 boot images start with 1f 8b at the kernel offset
+	# -> Image.gz-dtb), header v1 and no dtb section. ABL gunzips the
 	# kernel and puts the DTB directly after the decompressed image, which is
 	# exactly where fdt_locate() looks (_end).
 	gzip -9 -n -c out/Image > out/Image.gz
