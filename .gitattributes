@@ -1,0 +1,15 @@
+# Shell scripts and Python must keep LF endings: WSL/Linux bash chokes on CRLF
+# (set -o pipefail\r -> "invalid option name"). Override core.autocrlf=true.
+*.sh       text eol=lf
+*.env      text eol=lf
+*.py       text eol=lf
+*.c        text eol=lf
+*.h        text eol=lf
+*.S        text eol=lf
+*.ld       text eol=lf
+*.patch    text eol=lf
+*.md       text eol=lf
+*.toml     text eol=lf
+*.json     text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
